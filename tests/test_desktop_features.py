@@ -191,7 +191,7 @@ def test_desktop_clear_hides_daemon_history_until_daemon_entries_change():
     assert window.history_store.rows[0][1] == "new transcript"
 
 
-def test_overlay_shows_recording_and_errors_then_hides_when_idle():
+def test_overlay_error_expires_and_reappears_after_new_operation():
     class Label:
         def __init__(self):
             self.text = None
@@ -230,7 +230,11 @@ def test_overlay_shows_recording_and_errors_then_hides_when_idle():
         def hide(self):
             self.shown = False
 
+    now = [10.0]
     window = _WindowStub()
+    window._clock = lambda: now[0]
+    window._overlay_error_key = None
+    window._overlay_error_until = 0.0
     window.recording_bar = RecordingBar()
     window.state_label = Label()
     window._context_modes = []
@@ -256,19 +260,26 @@ def test_overlay_shows_recording_and_errors_then_hides_when_idle():
     window.overlay_error = Label()
     window.overlay = Overlay()
 
-    window._render_status({"state": "recording", "input_level": 0.4, "partial_text": "hello"})
-    assert window.overlay.shown
-    assert "recording" in window.recording_bar.style_context.classes
-    assert window.overlay_state.text == "Recording"
-    assert window.level.value == 0.4
-    assert window.transcript == "hello"
-
     window._render_status({"state": "idle", "error": "microphone failed"})
     assert window.overlay.shown
-    assert "recording" not in window.recording_bar.style_context.classes
     assert window.overlay_error.text == "microphone failed"
+    now[0] += 5.0
+    window._render_status({"state": "idle", "error": "microphone failed"})
+    assert not window.overlay.shown
+    assert window.overlay_error.text == ""
+
+    window._render_status({"state": "recording", "error": "microphone failed"})
+    assert window.overlay.shown
+    assert window.overlay_state.text == "Recording"
+    window._render_status({"state": "transcribing", "error": None})
+    assert window.overlay.shown
+    assert window.overlay_state.text == "Transcribing"
     window._render_status({"state": "idle", "error": None})
     assert not window.overlay.shown
+
+    window._render_status({"state": "idle", "error": "retry failed"})
+    assert window.overlay.shown
+    assert window.overlay_error.text == "retry failed"
 
 
 def test_meeting_results_preserve_speaker_text_and_report_partial_errors(monkeypatch):

@@ -21,6 +21,7 @@ from voiced.config import (
 from voiced.desktop_history import TranscriptHistory
 
 POLL_INTERVAL_MS = 1000
+OVERLAY_ERROR_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,10 @@ class DesktopWindow:
         self.socket_path = socket_path or get_socket_path()
         self.start_hidden = start_hidden
         self._Gtk, self._GLib, self._layer_shell, self._Gdk = _gtk()
+        self._clock = time.monotonic
         self._last_status: dict[str, Any] = {}
+        self._overlay_error_key: tuple[str, str] | None = None
+        self._overlay_error_until = 0.0
         self._busy = False
         self._closed = False
         self._annotation_stop = None
@@ -135,9 +139,14 @@ class DesktopWindow:
         overlay.set_skip_pager_hint(True)
         overlay.set_type_hint(self._Gdk.WindowTypeHint.NOTIFICATION)
         overlay.set_keep_above(True)
+        visual = overlay.get_screen().get_rgba_visual()
+        if visual is not None:
+            overlay.set_visual(visual)
+        overlay.set_app_paintable(True)
+        overlay.get_style_context().add_class("overlay-window")
         box = gtk.Box(orientation=gtk.Orientation.VERTICAL, spacing=4)
         box.set_border_width(10)
-        box.get_style_context().add_class("hero")
+        box.get_style_context().add_class("overlay-content")
         overlay.add(box)
         self.overlay_state = gtk.Label(label="Idle", xalign=0)
         self.overlay_timer = gtk.Label(label="00:00", xalign=0)
@@ -177,6 +186,8 @@ class DesktopWindow:
             .hero { background: #173b35; color: #f4f1e9; border-radius: 12px; padding: 14px; }
             .hero label { color: #f4f1e9; }
             .hero.recording { background: #7a3026; }
+            .overlay-window { background: transparent; }
+            .overlay-content { background: #173b35; border-radius: 12px; }
             .eyebrow { color: #c2d4c8; font-size: 10pt; font-weight: bold; }
             .headline { font-size: 16pt; font-weight: bold; }
             .timer { font-size: 22pt; font-weight: bold; font-family: monospace; }
@@ -606,10 +617,16 @@ class DesktopWindow:
             self.overlay_state.set_text(
                 "Transcribing" if state == "transcribing" else state.title()
             )
-        self.overlay_error.set_text(assistant_error or str(status.get("error") or ""))
+        error_text = assistant_error or str(status.get("error") or "")
+        error_key = (assistant_state, error_text) if error_text else None
+        now = self._clock()
+        if error_key != self._overlay_error_key:
+            self._overlay_error_key = error_key
+            self._overlay_error_until = now + OVERLAY_ERROR_SECONDS if error_key else 0.0
+        error_visible = bool(error_key and now < self._overlay_error_until)
+        self.overlay_error.set_text(error_text if error_visible else "")
         if (
-            status.get("error")
-            or assistant_failed
+            error_visible
             or state in ("recording", "transcribing")
             or assistant_active
         ):

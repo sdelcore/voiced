@@ -146,9 +146,8 @@ def server(
 
     def handle_sigterm(signum, frame):
         click.echo("\nShutting down server...")
-        srv.stop()
-        sys.exit(0)
-
+        srv.request_shutdown()
+        raise SystemExit(0)
     signal.signal(signal.SIGTERM, handle_sigterm)
     signal.signal(signal.SIGINT, handle_sigterm)
 
@@ -157,6 +156,9 @@ def server(
     except Exception as e:
         click.echo(f"Error: {e}", err=True)
         sys.exit(1)
+    finally:
+        srv.stop()
+
 
 
 @main.command("webrtc-client")

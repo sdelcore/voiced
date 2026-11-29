@@ -241,6 +241,9 @@ The desktop UI connects to the default control socket used by `voiced start`.
 Audio endpoint and model routing are configured under `[client]` in
 `~/.config/voiced/config.toml`; it does not select a separate client daemon.
 
+The status overlay is visible while recording or processing. Errors remain
+visible for five seconds; a new recording or a different error resets it.
+
 For Hyprland push-to-talk, bind start and stop separately so the release event
 ends capture and starts transcription:
 

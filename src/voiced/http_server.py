@@ -1281,7 +1281,13 @@ class TranscriptionServer:
         self._running = True
 
         logger.info(f"Starting HTTP server on {self.host}:{self.port}")
-        self._server.serve_forever()
+        self._thread = threading.Thread(target=self._server.serve_forever, name="http-server")
+        self._thread.start()
+        self._thread.join()
+        if self._server:
+            self._server.server_close()
+            self._server = None
+        self._thread = None
 
     def start_background(self, preload: bool = True) -> None:
         """Start the HTTP server in a background thread."""
@@ -1301,6 +1307,12 @@ class TranscriptionServer:
         self._thread.start()
         logger.info(f"HTTP server started on {self.host}:{self.port}")
 
+    def request_shutdown(self) -> None:
+        """Ask the serving loop to stop without blocking the signal handler."""
+        server = self._server
+        if server is not None and self._running:
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
     def stop(self) -> None:
         """Stop the HTTP server."""
         if not self._running:
@@ -1308,15 +1320,17 @@ class TranscriptionServer:
 
         self._running = False
 
-        self._stop_webrtc()
-
         if self._server:
             self._server.shutdown()
+            self._server.server_close()
             self._server = None
 
         if self._thread:
-            self._thread.join(timeout=5)
+            if self._thread is not threading.current_thread():
+                self._thread.join()
             self._thread = None
+
+        self._stop_webrtc()
 
         # Voiced owns the model lifecycles; ask it to release them.
         self.voiced.shutdown()
